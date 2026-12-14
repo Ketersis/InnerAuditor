@@ -1,0 +1,164 @@
+{
+  "areas": {
+    "providers": {
+      "commit": "655885bdb6164318fb1a1b0ad3210af0e42f5601",
+      "date": "2026-12-14",
+      "model": "sol",
+      "effort": "medium",
+      "findings": 9,
+      "report": "2026-12-14-auditor-providers.md",
+      "files": {
+        "models.json": {
+          "blob": "35a3419fcb3724804bd59818e92d867713b68cdb",
+          "shown": true
+        },
+        "prompts/audit.md": {
+          "blob": "e15d2cb0745bce2dc8ec50a40af0a066f268b2eb",
+          "shown": true
+        },
+        "prompts/commit.md": {
+          "blob": "ecdf4ff81f0d9ce335725b83fcac8dbfc47c3d81",
+          "shown": true
+        },
+        "prompts/system.md": {
+          "blob": "bb218c423d87df7ce1e33a1d34428dba7fb83f1a",
+          "shown": true
+        },
+        "prompts/verify.md": {
+          "blob": "a05c40e0f11c0fc376b8a22768634e4dca2a1124",
+          "shown": true
+        },
+        "src/activity.mjs": {
+          "blob": "144b36559fc7f113dd1fbbe433e5c1b7206fc35a",
+          "shown": true
+        },
+        "src/checks.mjs": {
+          "blob": "078780d451b5eaf1bd4a889cfd3a2081db5fb653",
+          "shown": true
+        },
+        "src/config.mjs": {
+          "blob": "f49843ec323acf168b38c6235e7badcbc8411bb9",
+          "shown": true
+        },
+        "src/providers/claude.mjs": {
+          "blob": "79f6efca02db0fa22d9e17f9fe83e9bb1c9be4ed",
+          "shown": true
+        },
+        "src/providers/codex.mjs": {
+          "blob": "732d3e5d8c7eff6d68ba3154e3901012022c9f3e",
+          "shown": true
+        },
+        "src/providers/fake.mjs": {
+          "blob": "bcf5bf88fe051816c86d55f0e625d7dd43c6ec29",
+          "shown": true
+        },
+        "src/providers/index.mjs": {
+          "blob": "2905f7852ac7781c3eea2dba05113c604d554cfe",
+          "shown": true
+        },
+        "src/quota.mjs": {
+          "blob": "46a80b03a11be0ca154ab0dd545a4d4438aada26",
+          "shown": true
+        }
+      }
+    },
+    "saving": {
+      "commit": "655885bdb6164318fb1a1b0ad3210af0e42f5601",
+      "date": "2026-12-14",
+      "model": "sol",
+      "effort": "medium",
+      "findings": 8,
+      "report": "2026-12-14-auditor-saving.md",
+      "files": {
+        "src/control.mjs": {
+          "blob": "a6163f456135605e9a3d147398cd52c9682b1e30",
+          "shown": true
+        },
+        "src/coverage.mjs": {
+          "blob": "f1ee9d3474440a98c8b8a151278b7238d73248ae",
+          "shown": true
+        },
+        "src/findings.mjs": {
+          "blob": "5bdb1ff4598a4e0599d3ebaa23b230811a5f4270",
+          "shown": true
+        },
+        "src/register.mjs": {
+          "blob": "f705f861d305a5585cc9890ac2f8e3aeaae0b1bc",
+          "shown": true
+        },
+        "src/save.mjs": {
+          "blob": "3fee411f0eca7aaf707772a7317c12ac1a006f15",
+          "shown": true
+        },
+        "src/util.mjs": {
+          "blob": "a21215a25a252117c254c48b7d2a218be850859a",
+          "shown": true
+        }
+      }
+    },
+    "planning": {
+      "commit": "655885bdb6164318fb1a1b0ad3210af0e42f5601",
+      "date": "2026-12-14",
+      "model": "sol",
+      "effort": "medium",
+      "findings": 11,
+      "report": "2026-12-14-auditor-planning.md",
+      "files": {
+        "src/audit.mjs": {
+          "blob": "99b68964b257e18183b32df178979a84e4b473e4",
+          "shown": true
+        },
+        "src/commit.mjs": {
+          "blob": "f699b285d55dd5b8ee3f0b641e54d27c587982ec",
+          "shown": true
+        },
+        "src/git.mjs": {
+          "blob": "ac0feb1d1d0949a9d7fea8115e8d176788452e7f",
+          "shown": true
+        },
+        "src/glob.mjs": {
+          "blob": "3ff3cfc53a47836f10f6f1573a845974f2fddf9b",
+          "shown": true
+        },
+        "src/pack.mjs": {
+          "blob": "56a31afb623a4ec81a22bf03b79f34a56983e766",
+          "shown": true
+        }
+      }
+    },
+    "cli": {
+      "commit": "655885bdb6164318fb1a1b0ad3210af0e42f5601",
+      "date": "2026-12-14",
+      "model": "sol",
+      "effort": "medium",
+      "findings": 8,
+      "report": "2026-12-14-auditor-cli.md",
+      "files": {
+        "audit.mjs": {
+          "blob": "c3004c22f7501bd7aba37f9407ac6152876103bd",
+          "shown": true
+        },
+        "src/cli.mjs": {
+          "blob": "5052bfd1587539ad7cdb0f58502024f36dc9a87c",
+          "shown": true
+        },
+        "src/commands.mjs": {
+          "blob": "03a40aaa71447820ac00f99f8edd47e0979a409a",
+          "shown": true
+        },
+        "src/report.mjs": {
+          "blob": "70faad2be0519dff1ed9fdd13a210d10f5e9b2a1",
+          "shown": true
+        },
+        "templates/audits-README.md": {
+          "blob": "da317cceaa829fc6caca55ada32b8300cc12df71",
+          "shown": true
+        },
+        "templates/issues.md": {
+          "blob": "c088e110e3348bd7336311a90e1493f08e3853ea",
+          "shown": true
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "name": "Auditor",
+  "auditsDir": "docs/audits",
+  "register": {
+    "path": "docs/audits/issues.md",
+    "idPrefix": "AU-",
+    "idDigits": 2,
+    "openHeading": "## Open",
+    "acceptedHeading": "## Accepted",
+    "severities": [
+      "critical",
+      "high",
+      "medium",
+      "low"
+    ]
+  },
+  "rules": [
+    "PROCESS.md#Design decisions"
+  ],
+  "checks": [
+    {
+      "name": "Tests",
+      "run": "npm test --silent",
+      "timeoutSec": 600
+    }
+  ],
+  "exclude": [
+    "test/**",
+    "docs/**",
+    "*.md",
+    "audit.cmd",
+    "runs/**"
+  ],
+  "context": {
+    "maxInlineChars": 120000,
+    "maxFileChars": 40000
+  },
+  "timeoutMin": 40,
+  "areas": [
+    {
+      "id": "providers",
+      "name": "Model calls, sandbox and quota",
+      "risk": "high",
+      "paths": [
+        "src/providers/**",
+        "src/quota.mjs",
+        "src/activity.mjs",
+        "src/checks.mjs",
+        "src/config.mjs",
+        "models.json",
+        "prompts/**"
+      ],
+      "notes": "Starts the Codex and Claude CLIs on the user's machine with their subscription, on the code of an app being audited. That app's code, rules and register are untrusted input to the model. Codex runs read-only, ephemeral, with --ignore-user-config; Claude gets Read, Grep and Glob only. App checks are shell commands from auditor.json (documented as: use only trusted apps). Quota floors protect the user's subscription. Node 22.5+, Windows first, no dependencies.",
+      "focus": [
+        "a model call that can write to disk, run commands, reach the network or use the user's own CLI config beyond what the notes say",
+        "audited content (source, register, rules) that can change the command line, arguments or files the Auditor runs",
+        "quota checks that let a run start or continue below the floor, or misread the quota",
+        "process handling on Windows: orphaned children, hung calls, timeouts that never fire, output that is lost or misparsed"
+      ]
+    },
+    {
+      "id": "saving",
+      "name": "Register, coverage and safe saving",
+      "risk": "high",
+      "paths": [
+        "src/save.mjs",
+        "src/coverage.mjs",
+        "src/register.mjs",
+        "src/control.mjs",
+        "src/util.mjs",
+        "src/findings.mjs"
+      ],
+      "notes": "Writes into the audited app's repo: issues.md (the register, whose existing style and line endings must be kept), coverage.json/md and reports. Publishing is staged locally and replayed after a crash (save.mjs). One writer per runs folder (control.mjs lock). findings.mjs validates the model's answer and checks quotes against working-tree files.",
+      "focus": [
+        "a crash, conflict or retry that loses, duplicates or corrupts register entries, coverage or reports",
+        "coverage that marks files or areas as audited when they were not shown in full",
+        "a model answer that writes outside docs/audits, or injects content that breaks the register's structure",
+        "two writers at once, or a stale lock that is never reclaimed"
+      ]
+    },
+    {
+      "id": "planning",
+      "name": "Planning, packing and commit scans",
+      "risk": "medium",
+      "paths": [
+        "src/audit.mjs",
+        "src/commit.mjs",
+        "src/git.mjs",
+        "src/glob.mjs",
+        "src/pack.mjs"
+      ],
+      "notes": "Decides which areas and files are due (blob-based), builds the message the model sees within the char budgets, runs git with literal pathspecs, and rechecks HEAD, blobs, config and register before saving. commit.mjs is new in 1.2: reviews a range up to the working tree in one call.",
+      "focus": [
+        "files or changes that are silently left out of a pack while coverage counts them",
+        "git invocations that expand patterns, break on unusual paths or let a revision string act as an option",
+        "stale checks that miss a change made during the call",
+        "budgets that overflow or truncate without saying so"
+      ]
+    },
+    {
+      "id": "cli",
+      "name": "Command line, status and reports",
+      "risk": "low",
+      "paths": [
+        "audit.mjs",
+        "src/cli.mjs",
+        "src/commands.mjs",
+        "src/report.mjs",
+        "templates/**"
+      ],
+      "notes": "Argument parsing, init, status, verify, solve/accept/reject, and the markdown reports. Status must never send a model request.",
+      "focus": [
+        "options that are accepted but ignored, or combine into something unintended",
+        "status or reports that misstate coverage, cost or quota",
+        "solve/accept/reject that edits the wrong entry or loses text"
+      ]
+    }
+  ]
+}

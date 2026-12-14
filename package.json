@@ -1,0 +1,16 @@
+{
+  "name": "inner-auditor",
+  "version": "0.1.0",
+  "description": "Audits any app, one area at a time, with the Claude or Codex model you choose, on your subscription quota.",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "audit": "./audit.mjs"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  }
+}

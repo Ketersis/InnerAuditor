@@ -1,0 +1,3 @@
+# Machine-local: run logs, raw model output, the stop flag
+runs/
+node_modules/

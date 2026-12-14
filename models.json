@@ -1,0 +1,11 @@
+{
+  "_comment": "Short names for --model. tier: strong | standard | light. A light model on a high-risk area gets a warning. Any full model id also works: gpt-* goes to Codex, claude-* to Claude.",
+  "astra": { "provider": "codex", "id": "gpt-6.3-astra", "tier": "strong" },
+  "sol": { "provider": "codex", "id": "gpt-6.2-sol", "tier": "strong" },
+  "terra": { "provider": "codex", "id": "gpt-6.1-terra", "tier": "standard" },
+  "luna": { "provider": "codex", "id": "gpt-6-luna", "tier": "light" },
+  "fable": { "provider": "claude", "id": "fable", "tier": "strong" },
+  "opus": { "provider": "claude", "id": "opus", "tier": "strong" },
+  "sonnet": { "provider": "claude", "id": "sonnet", "tier": "standard" },
+  "haiku": { "provider": "claude", "id": "haiku", "tier": "light" }
+}
