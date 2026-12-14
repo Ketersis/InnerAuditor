@@ -2,6 +2,7 @@
   "name": "inner-auditor",
   "version": "0.1.0",
   "description": "Audits any app, one area at a time, with the Claude or Codex model you choose, on your subscription quota.",
+  "license": "MIT",
   "type": "module",
   "private": true,
   "bin": {
