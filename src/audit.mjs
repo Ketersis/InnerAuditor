@@ -12,8 +12,8 @@ import * as git from './git.mjs';
 import { buildAuditPack, planSources, prompt } from './pack.mjs';
 import { provider, initialQuota } from './providers/index.mjs';
 import { costBetween, decide, describeQuota, estimate, logRun, readLog } from './quota.mjs';
-import { acceptedEntries, openEntries, prepareRegister, rejectedEntries } from './register.mjs';
-import { linkFromRegister, registerBody, renderReport, reportPath } from './report.mjs';
+import { acceptedEntries, openEntries, prepareRegister, registerStamp, rejectedEntries, relevantTo } from './register.mjs';
+import { linkFromIssues, linkFromRegister, registerBody, renderReport, reportPath } from './report.mjs';
 import { runChecks } from './checks.mjs';
 import { RUNS, UserError, c, duration, plural, readText, say, slug, today, tokens, warn, writeAtomic } from './util.mjs';
 import { Activity } from './activity.mjs';
@@ -150,10 +150,10 @@ async function runAudit(cfg, model, opts, activity, control, recovered) {
     if (est) say(c.dim(`  estimated cost: ${est.fiveHour ?? '?'}% of 5-hour · ${est.week ?? '?'}% of week`));
     const dirtyHere = [...row.files, ...row.removed].filter((f) => dirty.has(f));
     if (dirtyHere.length) warn(`${dirtyHere.length} file(s) here have uncommitted changes; the model sees them, and the coverage records exactly that content.`);
-    const registerText = readText(appPath(cfg, cfg.register.path));
+    const registerText = registerStamp(cfg);
     const known = openEntries(cfg);
-    const acceptedRisks = acceptedEntries(cfg);
-    const rejected = rejectedEntries(cfg);
+    const acceptedRisks = relevantTo(cfg, acceptedEntries(cfg), [row.area.id]);
+    const rejected = relevantTo(cfg, rejectedEntries(cfg), [row.area.id]);
     const pack = await buildAuditPack(cfg, row, { checks, known, accepted: acceptedRisks, rejected });
     if (readText(cfg.configPath) !== configText || readText(coveragePath) !== coverageBaseline.json || !(await unchanged(cfg, row, head))) throw new UserError('Source changed after planning. Run again.');
     if (control.stopRequested) { summary.stoppedBecause = 'you asked to stop'; break; }
@@ -201,7 +201,7 @@ async function runAudit(cfg, model, opts, activity, control, recovered) {
       writeAtomic(join(workDir, 'answer.json'), JSON.stringify(res.output ?? null, null, 2));
       if (!validAnswer(res.output, schema) || !res.output.summary.trim()) res = { ok: false, error: 'invalid audit answer' };
       else if (readText(cfg.configPath) !== configText || readText(coveragePath) !== coverageBaseline.json ||
-               readText(appPath(cfg, cfg.register.path)) !== registerText || !(await unchanged(cfg, row, head))) {
+               registerStamp(cfg) !== registerText || !(await unchanged(cfg, row, head))) {
         res = { ok: false, error: 'Audit state or source changed during audit. Review saved answer in ' + workDir + ' and retry', stale: true };
       }
       if (control.aborted) res = { ok: false, error: 'aborted', stale: true };
@@ -229,11 +229,13 @@ async function runAudit(cfg, model, opts, activity, control, recovered) {
     const date = today();
     const report = reportPath(cfg, row.area.id, date, dry ? join(RUNS, slug(cfg.name), 'dry-run') : undefined);
     const link = linkFromRegister(cfg, report);
+    const issueLink = linkFromIssues(cfg, report);
     let register;
     if (!dry && (fresh.length || addsToKnown.length)) {
       register = prepareRegister(cfg,
-        fresh.map(f => ({ title: f.title, severity: f.severity, body: registerBody(f, { link, date, model: model.name }) })),
-        addsToKnown.map(f => ({ id: f.known, note: `Auditor ${date} · ${model.name}: ${f.title}. \`${f.file}:${f.line}\`. ${f.trace} [report](${link})` })),
+        fresh.map(f => ({ title: f.title, severity: f.severity, body: registerBody(f, { link: issueLink, date, model: model.name }) })),
+        addsToKnown.map(f => ({ id: f.known, note: `Auditor ${date} · ${model.name}: ${f.title}. \`${f.file}:${f.line}\`. ${f.trace} [report](${issueLink})` })),
+        date,
       );
       fresh.forEach((f, i) => (f.id = register.ids[i]));
     }
@@ -252,7 +254,7 @@ async function runAudit(cfg, model, opts, activity, control, recovered) {
         commit: head, date, model: model.name, effort, findings: fresh.length, report: link,
         files: fileRecord(row, pack.inlined, pack.reviewedRemovals),
         ...(row.last?.scans ? { scans: row.last.scans } : {}),
-      } }, report, text, register, result, { ...coverageBaseline, registerText });
+      } }, report, text, register, result, coverageBaseline);
     }
     log.push(result);
     if (pack.listed.length) {

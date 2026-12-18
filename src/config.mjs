@@ -10,7 +10,8 @@ export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const DEFAULTS = {
   auditsDir: 'docs/audits',
   register: {
-    path: 'docs/audits/issues.md',
+    path: 'docs/audits/issues.md', // the index, generated
+    // dir: the folder of issue files; default: path without .md (docs/audits/issues)
     idPrefix: 'A-',
     idDigits: 3,
     openHeading: '## Open',
@@ -51,6 +52,7 @@ export function loadApp(appArg) {
   const result = { ...cfg, app, configPath, configText, repository: realpathSync(app) };
   appPath(result, cfg.auditsDir);
   appPath(result, cfg.register.path);
+  appPath(result, cfg.register.dir ?? cfg.register.path.replace(/\.md$/i, ''));
   return result;
 }
 
@@ -60,7 +62,8 @@ function validate(cfg, where) {
   for (const key of ['rules', 'exclude', 'history']) {
     if (!strings(cfg[key])) problems.push(key + ' must be a list of strings');
   }
-  if (![cfg.register.path, cfg.auditsDir, cfg.register.openHeading].every(p => typeof p === 'string' && p.trim())) problems.push('Missing register path, heading or auditsDir');
+  if (![cfg.register.path, cfg.auditsDir].every(p => typeof p === 'string' && p.trim())) problems.push('Missing register path or auditsDir');
+  if (cfg.register.dir !== undefined && (typeof cfg.register.dir !== 'string' || !cfg.register.dir.trim())) problems.push('register.dir must be a folder path');
   if (typeof cfg.name !== 'string' || !cfg.name.trim()) problems.push('"name" is missing');
   if (!Array.isArray(cfg.areas) || cfg.areas.length === 0) problems.push('"areas" needs at least one area');
   for (const k of ['maxInlineChars', 'maxFileChars']) {

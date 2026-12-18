@@ -3,10 +3,9 @@
   "auditsDir": "docs/audits",
   "register": {
     "path": "docs/audits/issues.md",
+    "dir": "docs/audits/issues",
     "idPrefix": "AU-",
     "idDigits": 2,
-    "openHeading": "## Open",
-    "acceptedHeading": "## Accepted",
     "severities": [
       "critical",
       "high",

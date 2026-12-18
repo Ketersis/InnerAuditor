@@ -18,7 +18,7 @@ export function publish(cfg, coverage, updates, report, text, register, log, bas
   const md = renderMarkdown(cfg, state);
   const json = JSON.stringify(state, null, 2) + '\n';
   const outputs = [[report, text, undefined]];
-  if (register) outputs.push([register.path, register.text, baseline.registerText]);
+  if (register) outputs.push(...register.files);
   outputs.push([paths.md, md, baseline.md], [paths.json, json, baseline.json]);
   const files = outputs.map(([path, content, before]) => ({
     path: relative(cfg.app, path), before: digest(JSON.stringify(before ?? null)), content,

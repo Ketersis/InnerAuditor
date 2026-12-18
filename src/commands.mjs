@@ -1,4 +1,4 @@
-// The smaller commands: status, verify, init, stop.
+// The smaller commands: status, verify, init, stop, and the register's: solve/accept/reject, add, index, convert.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { basename, join } from 'node:path';
@@ -13,7 +13,8 @@ import { matchAny } from './glob.mjs';
 import { buildVerifyPack, planSources, prompt } from './pack.mjs';
 import { providers, provider, initialQuota } from './providers/index.mjs';
 import { costBetween, decide, describeQuota, estimate, logRun, measured, median, readLog } from './quota.mjs';
-import { appendNote, idSections, moveEntry, openEntries, readRegister } from './register.mjs';
+import { convert as convertRegister } from './convert.mjs';
+import { addEntries, appendNote, idSections, indexState, moveEntry, openEntries, readRegister, registerDir, writeIndex } from './register.mjs';
 import { ROOT, RUNS, UserError, c, duration, plural, readText, say, slug, today, tokens, warn, writeAtomic, writeJson } from './util.mjs';
 import { sevColor } from './audit.mjs';
 
@@ -164,6 +165,54 @@ export function move(to, appArg, id, line) {
   }
 }
 
+/** audit add <app> <severity> "<title>" ["<details>"]: a new open issue from a manual audit, with the next id. */
+export function add(appArg, severity, title, body) {
+  if (!severity || !title) throw new UserError('Usage: audit add <app> <severity> "<title>" ["<where, the risk, the fix, the report>"]');
+  const cfg = loadApp(appArg);
+  if (!cfg.register.severities.includes(severity)) throw new UserError(`Severity must be one of ${cfg.register.severities.join(', ')}.`);
+  const unlock = lock(cfg.app);
+  try {
+    if (existsSync(pendingPath(cfg))) throw new UserError('Interrupted save. Resume an audit before editing the register.');
+    const [id] = addEntries(cfg, [{ title, severity, body: body?.trim() || 'Where, the risk, the fix, and the report it was found in.' }]);
+    say(`${id} added: ${registerDir(cfg)}/${id}.md${body ? '' : '. Write its details there.'}`);
+    return 0;
+  } finally {
+    unlock();
+  }
+}
+
+/** audit index <app> [--check]: rebuild the index from the issue files, or (--check) fail if it is stale. */
+export function index(appArg, { check = false } = {}) {
+  const cfg = loadApp(appArg);
+  if (check) {
+    const { current } = indexState(cfg);
+    say(current ? `${cfg.register.path} is current.` : c.red(`${cfg.register.path} is stale. Run: audit index ${appArg ?? '.'}`));
+    return current ? 0 : 1;
+  }
+  const unlock = lock(cfg.app);
+  try {
+    const { changed, summary } = writeIndex(cfg);
+    say(`${changed ? 'Rebuilt' : 'Already current:'} ${cfg.register.path}. ${summary}`);
+    return 0;
+  } finally {
+    unlock();
+  }
+}
+
+/** audit convert <app> [--no-history] [--dry-run]: split the old single-file register into one file per issue. */
+export function convert(appArg, { history = true, dryRun = false } = {}) {
+  const cfg = loadApp(appArg);
+  const unlock = lock(cfg.app);
+  try {
+    if (existsSync(pendingPath(cfg))) throw new UserError('Interrupted save. Resume an audit before converting the register.');
+    convertRegister(cfg, { history, dryRun });
+    if (!dryRun) say('Next: update the register README and the app\'s agent instructions (see the Auditor\'s docs/register.md), then commit.');
+    return 0;
+  } finally {
+    unlock();
+  }
+}
+
 export async function verify(appArg, id, opts) {
   if (!id) throw new UserError('Which issue? e.g.  audit verify . A-147 --model sol');
   const cfg = loadApp(appArg);
@@ -182,16 +231,9 @@ export async function verify(appArg, id, opts) {
 async function verifyOpen(cfg, id, opts, model, control) {
   const prov = provider(model.provider);
   const reg = readRegister(cfg);
-  const entry = reg.entries.find((e) => e.id.toLowerCase() === id.toLowerCase());
-  if (entry && entry.section !== cfg.register.openHeading) throw new UserError('Only open issues can be verified.');
-  if (!entry) {
-    const mention = reg.lines.find((l) => l.toLowerCase().includes(id.toLowerCase()));
-    throw new UserError(
-      mention
-        ? `${id} has no entry of its own in ${reg.path} (it is probably solved). It appears here:\n  ${mention.trim().slice(0, 160)}`
-        : `${id} isn't in ${reg.path}.`,
-    );
-  }
+  const entry = reg.issues.find((e) => e.id.toLowerCase() === id.toLowerCase());
+  if (entry && entry.status !== 'open') throw new UserError(`Only open issues can be verified: ${entry.id} is ${entry.status}.`);
+  if (!entry) throw new UserError(`${id} isn't in ${registerDir(cfg)}.`);
 
   const tracked = new Set(await git.trackedFiles(cfg.app));
   const named = [...`${entry.title}\n${entry.body}`.matchAll(/`([^`\n]+?)(?::\d+)?`|([\w@./()[\]-]+\.[a-z]{1,6})(?::\d+)?/gi)].map(m => m[1] ?? m[2]);
@@ -266,7 +308,7 @@ async function verifyOpen(cfg, id, opts, model, control) {
       throw new UserError('The issue changed during verification. Review the saved answer.');
     }
     appendNote(cfg, entry.id, `Checked ${today()} by ${model.name}${opts.effort ? ` (${opts.effort})` : ''}: **${v.verdict}**.${evidence} ${v.reason}${sev}`);
-    say(c.dim(`  noted under ${entry.id} in ${reg.path}`));
+    say(c.dim(`  noted in ${registerDir(cfg)}/${entry.id}.md`));
   }
   logRun({ ...base, ok: true, verdict: v.verdict });
   return 0;
@@ -322,7 +364,7 @@ export async function init(appArg) {
   const cfg = {
     name,
     auditsDir: 'docs/audits',
-    register: { path: 'docs/audits/issues.md', idPrefix: 'A-', idDigits: 3, openHeading: '## Open', acceptedHeading: '## Accepted', severities: ['critical', 'high', 'medium', 'low'] },
+    register: { path: 'docs/audits/issues.md', dir: 'docs/audits/issues', idPrefix: 'A-', idDigits: 3, severities: ['critical', 'high', 'medium', 'low'] },
     rules,
     checks,
     exclude: ['**/*.lock', '**/package-lock.json', '**/*.min.js', '**/generated/**'],
@@ -340,15 +382,21 @@ export async function init(appArg) {
   say(c.green(`Wrote ${out}`) + ` with ${areas.length} areas and ${checks.length} checks.`);
   // The unified register layout: README with the rules, and an empty register, unless the app has them.
   const fill = (s) => s.replaceAll('{{name}}', name).replaceAll('{{prefix}}', 'A-').replaceAll('{{first}}', 'A-001').replaceAll('{{second}}', 'A-002');
-  for (const [tpl, file] of [['audits-README.md', 'README.md'], ['issues.md', 'issues.md']]) {
-    const target = join(dir, 'docs', 'audits', file);
-    if (existsSync(target)) continue;
-    writeAtomic(target, fill(readFileSync(join(ROOT, 'templates', tpl), 'utf8')));
-    say(c.green(`Wrote ${target}`));
+  const readme = join(dir, 'docs', 'audits', 'README.md');
+  if (!existsSync(readme)) {
+    writeAtomic(readme, fill(readFileSync(join(ROOT, 'templates', 'audits-README.md'), 'utf8')));
+    say(c.green(`Wrote ${readme}`));
   }
-  say('If the app already tracks issues elsewhere (known-issues.md, an older audit file), move them into');
-  say('docs/audits/issues.md: open ones under Open, accepted risks under Accepted, fixed ones as one line under');
-  say('Solved. Keep their ids. Keep the old file as a dated report in docs/audits/ and point references to the register.');
+  const loaded = loadApp(dir);
+  const legacy = readText(appPath(loaded, loaded.register.path));
+  if (legacy === undefined) {
+    writeIndex(loaded);
+    say(c.green(`Wrote ${join(dir, loaded.register.path)}`) + ' (the index; issues go in ' + registerDir(loaded) + '/)');
+  } else if (!existsSync(appPath(loaded, registerDir(loaded)))) {
+    say(`${loaded.register.path} already exists. If it is the old single-file register, split it: audit convert ${app}`);
+  }
+  say('If the app tracks issues elsewhere (known-issues.md, an older audit file), add each as a file in');
+  say(registerDir(loaded) + '/ (see the Auditor\'s docs/register.md), keeping its id, then run audit index.');
   say('Before the first audit, go through it:');
   say('  - areas: one per feature, with the right risk (high = money, permissions, private data)');
   say('  - rules: point to the sections of your docs a reviewer must respect, e.g. "AGENTS.md#Security"');

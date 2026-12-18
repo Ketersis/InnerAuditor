@@ -2,6 +2,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { appPath } from './config.mjs';
+import { issueDir } from './register.mjs';
 import { duration, tokens } from './util.mjs';
 
 export function reportPath(cfg, areaId, date, dir) {
@@ -14,6 +15,11 @@ export function reportPath(cfg, areaId, date, dir) {
 /** Link from the register file to the report, as the register sees it. */
 export function linkFromRegister(cfg, report) {
   return relative(dirname(appPath(cfg, cfg.register.path)), report).replace(/\\/g, '/');
+}
+
+/** Link from an issue file to the report. */
+export function linkFromIssues(cfg, report) {
+  return relative(issueDir(cfg), report).replace(/\\/g, '/');
 }
 
 /** Short, like the register's other entries: where, the harm, the fix. The trace lives in the report. */

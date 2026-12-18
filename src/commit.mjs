@@ -15,8 +15,8 @@ import { matchAny } from './glob.mjs';
 import { buildCommitPack, prompt } from './pack.mjs';
 import { provider, initialQuota } from './providers/index.mjs';
 import { costBetween, decide, describeQuota, estimate, logRun, readLog } from './quota.mjs';
-import { acceptedEntries, openEntries, prepareRegister, rejectedEntries } from './register.mjs';
-import { linkFromRegister, registerBody, renderCommitReport, reportPath } from './report.mjs';
+import { acceptedEntries, openEntries, prepareRegister, registerStamp, rejectedEntries, relevantTo } from './register.mjs';
+import { linkFromIssues, linkFromRegister, registerBody, renderCommitReport, reportPath } from './report.mjs';
 import { runChecks } from './checks.mjs';
 import { RUNS, UserError, c, duration, plural, readText, say, slug, today, tokens, warn, writeAtomic } from './util.mjs';
 import { Activity } from './activity.mjs';
@@ -154,10 +154,10 @@ async function runScan(cfg, model, rev, opts, activity, control, recovered) {
 
   const blobs = await git.blobs(cfg.app, scanned);
   const sourceBlobs = git.sourceBlobs(cfg.app, scanned, head);
-  const registerText = readText(appPath(cfg, cfg.register.path));
+  const registerText = registerStamp(cfg);
   const known = openEntries(cfg);
-  const acceptedRisks = acceptedEntries(cfg);
-  const rejected = rejectedEntries(cfg);
+  const acceptedRisks = relevantTo(cfg, acceptedEntries(cfg), areas.map(a => a.id));
+  const rejected = relevantTo(cfg, rejectedEntries(cfg), areas.map(a => a.id));
   const pack = await buildCommitPack(cfg, scan, { checks, known, accepted: acceptedRisks, rejected });
   const same = async () => readText(cfg.configPath) === configText && readText(coveragePath) === coverageBaseline.json &&
     await git.head(cfg.app) === head &&
@@ -198,7 +198,7 @@ async function runScan(cfg, model, rev, opts, activity, control, recovered) {
   if (res.ok && !control.aborted) {
     writeAtomic(join(workDir, 'answer.json'), JSON.stringify(res.output ?? null, null, 2));
     if (!validAnswer(res.output, schema) || !res.output.summary.trim()) res = { ok: false, error: 'invalid audit answer' };
-    else if (readText(appPath(cfg, cfg.register.path)) !== registerText || !(await same())) {
+    else if (registerStamp(cfg) !== registerText || !(await same())) {
       res = { ok: false, error: 'Audit state or source changed during the scan. Review the saved answer in ' + workDir + ' and retry' };
     }
   }
@@ -216,11 +216,13 @@ async function runScan(cfg, model, rev, opts, activity, control, recovered) {
   const date = today();
   const report = reportPath(cfg, 'commit-' + head.slice(0, 8), date, dry ? join(RUNS, slug(cfg.name), 'dry-run') : undefined);
   const link = linkFromRegister(cfg, report);
+  const issueLink = linkFromIssues(cfg, report);
   let register;
   if (!dry && (fresh.length || addsToKnown.length)) {
     register = prepareRegister(cfg,
-      fresh.map(f => ({ title: f.title, severity: f.severity, body: registerBody(f, { link, date, model: model.name }) })),
-      addsToKnown.map(f => ({ id: f.known, note: `Auditor ${date} · ${model.name}: ${f.title}. \`${f.file}:${f.line}\`. ${f.trace} [report](${link})` })),
+      fresh.map(f => ({ title: f.title, severity: f.severity, body: registerBody(f, { link: issueLink, date, model: model.name }) })),
+      addsToKnown.map(f => ({ id: f.known, note: `Auditor ${date} · ${model.name}: ${f.title}. \`${f.file}:${f.line}\`. ${f.trace} [report](${issueLink})` })),
+      date,
     );
     fresh.forEach((f, i) => (f.id = register.ids[i]));
   }
@@ -240,7 +242,7 @@ async function runScan(cfg, model, rev, opts, activity, control, recovered) {
     writeAtomic(report, text);
     logRun(result);
   } else {
-    publish(cfg, coverage, records.updates, report, text, register, result, { ...coverageBaseline, registerText });
+    publish(cfg, coverage, records.updates, report, text, register, result, coverageBaseline);
   }
 
   say(

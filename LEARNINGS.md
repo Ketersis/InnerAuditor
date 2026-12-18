@@ -30,7 +30,16 @@ What running the Auditor on real apps taught us, to make audits cheaper and bett
 - **The model goes beyond the area to verify claims.** Sol read `node_modules/@supabase/auth-js` and grepped the UI for callers. That's useful, and it's part of the step count.
 - **A finding can be next to an accepted risk.** PT-A46 (local unlink failing after a successful deletion) reaches the same state as an accepted risk (K-sync4) by a different path. The accepted list stops repeats, not near neighbours: the owner decides.
 
-## The unified register (decided 2026-12-12)
+## One file per issue (decided 2026-12-18)
+
+The single `issues.md` replaced on 2026-12-18 by `docs/audits/issues/<id>.md` and a generated index (guide: [docs/register.md](docs/register.md)). Why:
+
+- Áncoras' register reached its 25 KB cap at 156 issues. Trimming Solved lines to stay under it threw away the reasons behind old fixes, and a register 100 times bigger could not have been trimmed into shape at all.
+- Agents read a file whole when they open it. One file per issue plus an index of open work makes what an agent reads grow with the open work, not the history: the pattern of architecture decision records and of issue trackers built for coding agents.
+- The model was sent every accepted and rejected entry on every call (never solved ones). Those now go only to the areas whose files they name.
+- Converting Áncoras recovered the full entries of 69 closed issues from git (36 versions of the old file), and found two issues (A-120, A-121) still open in the file though a migration had fixed them.
+
+## The unified register (decided 2026-12-12, layout superseded 2026-12-18)
 
 Every app uses one layout: `docs/audits/issues.md` with Open / Accepted / Solved, a summary line, one dated report per audit, a README with the rules (see README → The register). Reasons:
 

@@ -6,7 +6,7 @@ A command-line code auditor for your own apps that runs on the AI subscription y
 
 - **Read-only by design.** The model gets read tools only (Codex in its read-only sandbox, Claude Code in restricted mode with Read, Grep and Glob). Fixing is a separate step you start yourself.
 - **Evidence, not opinions.** Every finding must quote one to three exact lines of the current source; the script checks each quote before it is recorded. `audit verify` asks a second model, ideally from the other service, to confirm or reject one finding.
-- **A register that remembers.** Issues live in `docs/audits/issues.md` under Open, Accepted, Rejected and Solved. The model sees all of them, so accepted trade-offs and past false alarms aren't reported again.
+- **A register that remembers, at any size.** Each issue is one file in `docs/audits/issues/`, with a generated index of what's open. The model sees the open issues and the accepted and rejected ones that concern the code it reviews, so trade-offs and past false alarms aren't reported again; solved ones never cost context. See [docs/register.md](docs/register.md).
 - **Honest coverage.** Per file, `coverage.json` records what was shown in full. `audit status` shows what's due, what's partial and what no area covers.
 - **Quota-aware.** It reads your 5-hour and weekly limits, estimates each call from past runs and stops before a floor you set.
 - **No dependencies.** Node 22.5+ and git. Built and used on Windows; the code is cross-platform but less tested elsewhere.
@@ -59,9 +59,12 @@ Otherwise use `node C:\tools\InnerAuditor\audit.mjs …`.
 | `audit <app> -m <model>` | Audits the next areas in order once each until the queue ends, you stop it, or the floor is reached. Partial areas stay due. |
 | `audit commit <app> [<rev>] -m <model>` | Reviews one change in a single call: `<rev>` and every commit after it, up to the checkout (default: the last commit), or `<from>..` for what came after `<from>` (a tag of the last release, say). Uncommitted edits are included. The diff comes first; the changed files are shown in full as far as the budget allows, riskiest area first, the rest as diff only. Docs and excluded files outside every area are skipped. Findings go to the register like an area audit's; the report is `<date>-auditor-commit-<sha>.md`. `--focus "<text>"` says what to look for first. See [Commit scans](#commit-scans). |
 | `audit status [app]` | Shows due, pending, blocked and legacy work, map gaps, the next runnable area and urgent open ids. Reports measured costs, outcomes and verification opinions for the current checkout. Older records without a checkout path are excluded. Codex quota is live. Claude uses recent cache only. Use `--no-quota` for neither. |
-| `audit verify <app> <id> -m <model>` | A second model re-checks one issue in the register and notes its verdict (confirmed / rejected / unclear) under it. Use the other service than the one that found it. |
-| `audit init [app]` | Writes a starter `docs/audits/auditor.json` from the repo's folders and `package.json`, plus the register's `README.md` and an empty `issues.md` (unless they exist). Edit the config before the first run. |
-| `audit solve\|accept\|reject <app> <id> "<line>"` | Closes an open issue: removes its entry from Open, puts one line at the top of Solved (`- ID · line`), Accepted or Rejected (`- **ID · title.** line`), and recounts the summary. Keeps the file's line endings. Rejects `--dry-run`. Use it in the same commit as the fix or the triage decision. |
+| `audit verify <app> <id> -m <model>` | A second model re-checks one open issue and adds its verdict (confirmed / rejected / unclear) to the issue's file. Use the other service than the one that found it. |
+| `audit init [app]` | Writes a starter `docs/audits/auditor.json` from the repo's folders and `package.json`, plus the register's `README.md` and an empty index `issues.md` (unless they exist). Edit the config before the first run. |
+| `audit solve\|accept\|reject <app> <id> "<line>"` | Closes an open issue: sets its status and date, adds the closing section (`## Solved · date` and the line) under its details, and rebuilds the index. Keeps the files' line endings. Rejects `--dry-run`. Use it in the same commit as the fix or the triage decision. |
+| `audit add <app> <severity> "<title>" ["<details>"]` | A new open issue from a manual audit: the next id, its file, the index. |
+| `audit index <app> [--check]` | Rebuilds the index from the issue files; `--check` exits 1 if it is stale. |
+| `audit convert <app> [--no-history] [--dry-run]` | Splits an old single-file `issues.md` into one file per issue, bringing back closed issues' full entries from git. See [docs/register.md](docs/register.md#moving-an-app-onto-it). |
 | `audit stop` | Asks the running audit to finish the area it's on, save it, and exit. |
 
 Options: `-m/--model`, `-e/--effort` (low … max), `-a/--area id,id` (these areas, even if current, ignoring duplicate ids), `--full` (review the chosen areas in full for a major release. Without `-a`, only pending areas are selected), `-n/--areas N` (at most N), `--keep 30` / `--keep-week 20` (quota % to leave untouched), `--dry-run` (skips app checks and app writes, saves reports in `runs/`, still calls the chosen model), `--no-checks`. `audit --help` has examples.
@@ -117,21 +120,22 @@ Everything about an app lives in the app's repo, so its audit history travels wi
 | `<auditsDir>/coverage.json` | The record: each area's last audited commit, date, model, effort, findings, and per file the source fingerprint, Git blob ID and whether the file was shown in full. A legacy file has unknown delivery until supplied in full. The old map is used for comparison if it exists at the recorded commit. |
 | `<auditsDir>/coverage.md` | The same as a table, for people. Rewritten each time. |
 | `<auditsDir>/<date>-auditor-<area>.md` | One report per audited area: scope, findings with quote, trace, impact and fix, what checked out, what wasn't covered, what was dropped, the run's cost. |
-| the register (`register.path`) | New issues, written in its existing style. |
+| the register (`register.dir`, `register.path`) | New issues, one file each, and the index rebuilt. |
 
 The Auditor's own `runs/` folder (git-ignored) keeps measurements, input messages (`pack.md`), answers, dry-run reports, the writer lock, the stop flag and pending saves. Keep it private. Exclude secrets and personal data from source, rules, checks and registers before running.
 
 ### The register
 
-Every app uses the same layout, kept in `docs/audits/` (`templates/` holds the starting files):
+Every app uses the same layout, kept in `docs/audits/` (`templates/` holds the README). The full guide, with the reasons and the steps to move an app onto it, is [docs/register.md](docs/register.md).
 
-- `issues.md` has four sections, and **an issue's status is the section it's in**: `## Open` (one entry per issue: `### A-012 · Title · severity`, then where, the risk, the fix and the report), `## Accepted` (one bullet each: who decided, why, the sign to watch for), `## Rejected` (reported but not a defect, or a duplicate: one bullet with why; shown to the model so it isn't raised again, and counted separately in outcomes), `## Solved` (one line each: what holds now, version or commit, how it was checked).
-- A summary line at the top, `Open: N (…). Next id: **A-013**.`, which the Auditor rewrites when it adds entries.
+- `issues/<id>.md`: **one file per issue**, a header (`id`, `title`, `severity`, `status`: open, accepted, rejected or solved, `found`, `closed`) and its details; a closed issue keeps them and gains a closing section (`## Solved · date`, `## Accepted · date` or `## Rejected · date`). The files are the only place status lives.
+- `issues.md`: **the index**, generated: counts, the next id, one line per open, accepted and rejected issue. Solved ones aren't listed, so it grows with open work only. Never edited by hand; `audit index` rebuilds it.
 - Severity is `critical`, `high`, `medium`, `low`.
-- Ids are never reused or renumbered. Ids from an older register (`B1`, `K-sync5`) keep their names and are read as entries too; new ones use `idPrefix`.
+- Ids are never reused or renumbered: files are never deleted, and the next id follows the highest file. Ids from an older register (`B1`, `K-sync5`) keep their names; new ones use `idPrefix`.
 - `README.md` holds the rules; one report per audit sits next to them and is never edited afterwards.
+- Agents read the index for what's open and search the folder for anything else, never read it whole.
 
-**Converting an app that tracks issues elsewhere** (a `known-issues.md`, an older audit file): move each issue into `issues.md` under its status, keep its id, keep the old file in `docs/audits/` as a dated report with a "frozen" note at the top, and point every reference to the register. Do it the first time the app is audited.
+**Converting an app:** `audit convert <app>` splits the old single-file register; issues tracked elsewhere (a `known-issues.md`) become files with their ids. See the guide.
 
 ### auditor.json
 
@@ -140,11 +144,9 @@ Every app uses the same layout, kept in `docs/audits/` (`templates/` holds the s
   "name": "My App",
   "auditsDir": "docs/audits",
   "register": {
-    "path": "docs/audits/issues.md",
+    "path": "docs/audits/issues.md",             // the index, generated
+    "dir": "docs/audits/issues",                 // one file per issue (default: path without .md)
     "idPrefix": "A-", "idDigits": 3,
-    "openHeading": "## Open",                    // new entries go in this section
-    "acceptedHeading": "## Accepted",            // shown to the model as "don't report"
-    "rejectedHeading": "## Rejected",            // reported before, not bugs: shown as "don't report"
     "severities": ["critical", "high", "medium", "low"]   // worst first
   },
   "rules": ["AGENTS.md#Non-negotiables"],        // file, or file#heading for one section

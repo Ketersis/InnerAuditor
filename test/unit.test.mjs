@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { matches } from '../src/glob.mjs';
 import { checkQuote, reviewFindings, auditSchema, validAnswer } from '../src/findings.mjs';
 import { costBetween, decide, estimate } from '../src/quota.mjs';
-import { parseRegister } from '../src/register.mjs';
+import { parseRegister } from '../src/legacy.mjs';
 import { numbered, readRule } from '../src/pack.mjs';
 import { runShell } from '../src/util.mjs';
 
@@ -88,7 +88,7 @@ test('quota: floor, estimate, reset windows', () => {
   assert.equal(estimate(log, { provider: 'claude', model: 'm', effort: 'low' }), null);
 });
 
-test('register parsing: entries, sections, highest id', () => {
+test('old register parsing (for convert): entries, sections, highest id', () => {
   const text = [
     '# Audit issues', '', 'Intro mentioning A-200 in passing.', '', '## Open', '',
     '### A-076 · Hoy leaks revenue · high', '', 'Body one.', '',
@@ -112,54 +112,6 @@ test('pack helpers: rule sections and line numbers', () => {
   assert.match(rule, /kept/);
   assert.doesNotMatch(rule, /## How/);
   assert.equal(numbered('a\nb'), '1| a\n2| b');
-});
-
-test('register: new entries land after their severity peers, in an empty section too', async () => {
-  const { addEntries } = await import('../src/register.mjs');
-  const dir = mkdtempSync(join(tmpdir(), 'auditor-'));
-  const cfg = { app: dir, name: 'T', register: { path: 'issues.md', idPrefix: 'A-', idDigits: 3, openHeading: '## Open', severities: ['critical', 'high', 'medium', 'low'] } };
-  writeFileSync(join(dir, 'issues.md'), '# I\n\n## Open\n\n## Solved\n\n- A-004 · gone\n');
-  assert.deepEqual(addEntries(cfg, [{ title: 'Low one', severity: 'low', body: 'b' }, { title: 'High one', severity: 'high', body: 'b' }]), ['A-006', 'A-005']);
-  addEntries(cfg, [{ title: 'Medium one', severity: 'medium', body: 'b' }]);
-  const text = (await import('node:fs')).readFileSync(join(dir, 'issues.md'), 'utf8');
-  assert.deepEqual([...text.matchAll(/### (A-\d+) · (\w+)/g)].map((m) => `${m[1]} ${m[2]}`), ['A-005 High', 'A-007 Medium', 'A-006 Low']);
-  assert.ok(text.indexOf('A-006') < text.indexOf('## Solved'));
-  assert.doesNotMatch(text, /\n\n\n/, 'no double blank lines');
-});
-
-test('register: keeps CRLF line endings', async () => {
-  const { addEntries } = await import('../src/register.mjs');
-  const fs = await import('node:fs');
-  const dir = mkdtempSync(join(tmpdir(), 'auditor-'));
-  const cfg = { app: dir, name: 'T', register: { path: 'issues.md', idPrefix: 'A-', idDigits: 3, openHeading: '## Open', severities: ['high', 'low'] } };
-  fs.writeFileSync(join(dir, 'issues.md'), '# I\r\n\r\n## Open\r\n\r\n### A-001 · One · high\r\n\r\nB.\r\n');
-  addEntries(cfg, [{ title: 'Two', severity: 'low', body: 'b' }]);
-  const text = fs.readFileSync(join(dir, 'issues.md'), 'utf8');
-  assert.doesNotMatch(text.replace(/\r\n/g, ''), /\n/, 'no bare LF');
-  assert.match(text, /### A-002 · Two · low/);
-});
-
-test('register: older ids, accepted list, summary line, next id not counted as used', async () => {
-  const fs = await import('node:fs');
-  const { addEntries, acceptedEntries } = await import('../src/register.mjs');
-  const dir = mkdtempSync(join(tmpdir(), 'auditor-'));
-  const reg = { path: 'issues.md', idPrefix: 'PT-A', idDigits: 2, openHeading: '## Open', acceptedHeading: '## Accepted', severities: ['critical', 'high', 'medium', 'low'] };
-  const cfg = { app: dir, name: 'T', register: reg };
-  fs.writeFileSync(join(dir, 'issues.md'), [
-    '# Audit issues', '', 'Rules in `README.md`. Open: 9 (stale). Next id: **PT-A41**.', '', '## Open', '',
-    '### PT-A40 · Newest · low', '', 'Body.', '',
-    '### K-sync5 · One recovery copy · low', '', 'Waiting on a decision.', '',
-    '## Accepted', '', '- **K-sync1 · Combining lists can bring back a show · accepted.** Nothing is lost.', '- **S1 · Key in the bundle · accepted.** Public key.', 'Loose text, not an entry.', '',
-    '## Solved', '', '- PT-A22–PT-A35 · fixed', '',
-  ].join('\n'));
-  const r = parseRegister(fs.readFileSync(join(dir, 'issues.md'), 'utf8'), reg);
-  assert.deepEqual(r.entries.filter((e) => e.section === '## Open').map((e) => e.id), ['PT-A40', 'K-sync5']);
-  assert.equal(r.maxId, 40, 'the summary\'s "Next id" is not an id in use');
-  assert.deepEqual(acceptedEntries(cfg).map((e) => e.id), ['K-sync1', 'S1']);
-  assert.deepEqual(addEntries(cfg, [{ title: 'New', severity: 'medium', body: 'B.' }]), ['PT-A41']);
-  const text = fs.readFileSync(join(dir, 'issues.md'), 'utf8');
-  assert.match(text, /Open: 3 \(0 critical, 0 high, 1 medium, 2 low\)\. Next id: \*\*PT-A42\*\*\./);
-  assert.ok(text.indexOf('PT-A41 · New') < text.indexOf('PT-A40 · Newest'), 'medium goes before low');
 });
 
 test('coverage: code files in no area are reported, excluded and non-code ones are not', async () => {
@@ -192,23 +144,6 @@ test('map health: gaps with a likely area, empty areas, dead globs, oversized ar
   assert.deepEqual(h.oversized.map((o) => o.id), ['big']);
 });
 
-test('register: rejected section and where each id sits', async () => {
-  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const { idSections, rejectedEntries } = await import('../src/register.mjs');
-  const dir = mkdtempSync(join(tmpdir(), 'auditor-reg-'));
-  mkdirSync(join(dir, 'docs/audits'), { recursive: true });
-  writeFileSync(join(dir, 'docs/audits/issues.md'), '# I\n\nOpen: 1. Next id: **A-005**.\n\n## Open\n\n### A-004 · Still here · low\n\nBody A-001.\n\n## Accepted\n\n- **A-002 · Trade-off.** Why.\n\n## Rejected\n\n- **A-003 · Not a bug · rejected 2026-12-12.** The server checks it.\n\n## Solved\n\n- A-001 · Fixed in 1.2.\n');
-  const cfg = { app: dir, register: { path: 'docs/audits/issues.md', idPrefix: 'A-', idDigits: 3, openHeading: '## Open', acceptedHeading: '## Accepted', rejectedHeading: '## Rejected', severities: ['critical', 'high', 'medium', 'low'] } };
-  assert.deepEqual(rejectedEntries(cfg).map((e) => e.id), ['A-003']);
-  const w = idSections(cfg);
-  assert.equal(w.get('A-004'), 'open');
-  assert.equal(w.get('A-002'), 'accepted');
-  assert.equal(w.get('A-003'), 'rejected');
-  assert.equal(w.get('A-001'), 'solved');
-});
-
 test('quota uses independent window samples and ignores dry runs, resets and drops', () => {
   const opts = { provider: 'fake', model: 'fake', effort: null };
   const run = (fiveHour, week) => ({ ...opts, kind: 'audit', ok: true, cost: { fiveHour, week } });
@@ -224,17 +159,6 @@ test('quota uses independent window samples and ignores dry runs, resets and dro
   assert.equal(decide(null, null, { fiveHour: 0, week: 0 }).go, true);
 });
 
-test('new entries and notes preserve CRLF, reserved ids and section boundaries', async () => {
-  const { prepareRegister } = await import('../src/register.mjs');
-  const app = mkdtempSync(join(tmpdir(), 'auditor-'));
-  const cfg = { app, register: { path: 'issues.md', openHeading: '## Open', severities: ['low'], idPrefix: 'A-', idDigits: 3 } };
-  writeFileSync(join(app, 'issues.md'), 'Open: 1 (1 low). Next id: **A-020**.\r\n## Open\r\n### A-005 · Old · low\r\nBody\r\n## Solved\r\n');
-  const reg = prepareRegister(cfg, [{ title: 'A\n## Open', severity: 'low', body: 'details' }], [{ id: 'A-005', note: 'info\n## Solved' }]);
-  assert.deepEqual(reg.ids, ['A-020']);
-  assert.doesNotMatch(reg.text.replaceAll('\r\n', ''), /\n/);
-  assert.deepEqual(parseRegister(reg.text, cfg.register).entries.map(e => e.section), ['## Open', '## Open']);
-});
-
 test('known evidence attaches to an open id. Invalid targets remain visible', () => {
   const app = mkdtempSync(join(tmpdir(), 'auditor-'));
   writeFileSync(join(app, 'a.ts'), 'work();');
@@ -243,28 +167,6 @@ test('known evidence attaches to an open id. Invalid targets remain visible', ()
   assert.equal(out.fresh.length, 0);
   assert.equal(out.addsToKnown[0].known, 'B1');
   assert.match(out.dropped[0].dropNote, /unknown open id/);
-});
-
-test('register: solve, accept and reject move an open entry and recount the summary', async () => {
-  const { mkdirSync, readFileSync } = await import('node:fs');
-  const { moveEntry } = await import('../src/register.mjs');
-  const dir = mkdtempSync(join(tmpdir(), 'auditor-move-'));
-  mkdirSync(join(dir, 'docs/audits'), { recursive: true });
-  const file = join(dir, 'docs/audits/issues.md');
-  writeFileSync(file, '# I\r\n\r\nOpen: 3 (0 critical, 1 high, 1 medium, 1 low). Next id: **A-004**.\r\n\r\n## Open\r\n\r\n### A-001 · Bad · high\r\n\r\nBody.\r\n\r\n### A-002 · Meh · medium\r\n\r\nBody.\r\n\r\n### A-003 · Odd · low\r\n\r\nBody.\r\n\r\n## Accepted\r\n\r\n## Rejected\r\n\r\n## Solved\r\n\r\n- A-000 · Old.\r\n');
-  const cfg = { app: dir, register: { path: 'docs/audits/issues.md', idPrefix: 'A-', idDigits: 3, openHeading: '## Open', acceptedHeading: '## Accepted', rejectedHeading: '## Rejected', solvedHeading: '## Solved', severities: ['critical', 'high', 'medium', 'low'] } };
-  assert.equal(moveEntry(cfg, 'A-001', 'solved', 'Fixed in 1.1. Checked: tests.'), 'Open: 2 (0 critical, 0 high, 1 medium, 1 low)');
-  moveEntry(cfg, 'A-002', 'accepted', 'Owner, 2026-12-13: by design.');
-  moveEntry(cfg, 'A-003', 'rejected', 'The server checks it.');
-  const out = readFileSync(file, 'utf8');
-  assert.ok(!/[^\r]\n/.test(out), 'keeps CRLF');
-  assert.match(out, /Open: 0 \(0 critical, 0 high, 0 medium, 0 low\)\. Next id: \*\*A-004\*\*/);
-  assert.match(out, /## Solved\r\n\r\n- A-001 · Fixed in 1\.1\. Checked: tests\.\r\n\r\n- A-000 · Old\./);
-  assert.match(out, /- \*\*A-002 · Meh\.\*\* Owner/);
-  assert.match(out, /- \*\*A-003 · Odd\.\*\* The server/);
-  assert.ok(!out.includes('### A-00'));
-  assert.throws(() => moveEntry(cfg, 'A-001', 'solved', 'again'), /under solved, not open/);
-  assert.throws(() => moveEntry(cfg, 'A-009', 'solved', 'x'), /isn't an entry/);
 });
 
 test('an area audit keeps the commit-scan mark on files it did not show again', async () => {
@@ -366,24 +268,6 @@ test('Codex accepts a completed turn after a reconnect notice', async () => {
   assert.equal(taskResult({ ...succeeded, stdout: notice }, answer).error, 'Reconnecting');
 });
 
-test('closed issue titles match independently of the closing rationale', async () => {
-  const { acceptedEntries, rejectedEntries } = await import('../src/register.mjs');
-  const app = mkdtempSync(join(tmpdir(), 'auditor-closed-'));
-  writeFileSync(join(app, 'a.ts'), 'run();');
-  writeFileSync(join(app, 'issues.md'), [
-    '## Accepted', '- **A-01 · A false start.** Intentional.',
-    '## Rejected', '- **A-02 · No further work.** Reviewed.', '',
-  ].join('\n'));
-  const cfg = { app, register: { path: 'issues.md', idPrefix: 'A-', acceptedHeading: '## Accepted', rejectedHeading: '## Rejected' } };
-  const finding = { file: 'a.ts', line: 1, quote: 'run();', trace: 'path', impact: 'harm', fix: 'fix', known: null };
-  const { fresh, dropped } = reviewFindings(cfg,
-    [{ ...finding, title: 'A false start' }, { ...finding, title: 'No further work.' }],
-    new Set(['a.ts']), [], [...acceptedEntries(cfg), ...rejectedEntries(cfg)]);
-  assert.equal(fresh.length, 0);
-  assert.match(dropped[0].dropNote, /A-01/);
-  assert.match(dropped[1].dropNote, /A-02/);
-});
-
 test('rule section boundaries ignore Markdown code fences', () => {
   const app = mkdtempSync(join(tmpdir(), 'auditor-rules-'));
   const lines = [
@@ -405,44 +289,6 @@ test('parent lookup refuses a shallow boundary', async () => {
   git('commit', '-qm', 'child', '--allow-empty');
   git('clone', '-q', '--depth', '1', pathToFileURL(repo).href, shallow);
   await assert.rejects(parentOf(shallow, await head(shallow)), /shallow.*deepen/i);
-});
-
-test('closing an issue keeps fenced register examples together', async () => {
-  const { moveEntry, openEntries } = await import('../src/register.mjs');
-  const app = mkdtempSync(join(tmpdir(), 'auditor-register-'));
-  const cfg = { app, register: { path: 'issues.md', idPrefix: 'A-', idDigits: 2,
-    openHeading: '## Open', solvedHeading: '## Solved', severities: ['low'] } };
-  const lines = [
-    '# Issues', '', 'Open: 2 (2 low). Next id: **A-03**.', '', '## Open', '',
-    '### A-01 · Example · low', '', '~~~md', '## Solved', '### A-02 · Example text · low',
-    'example body', '~~~', '', '### A-02 · Real issue · low', '', 'Still open.', '', '## Solved', '',
-  ];
-  const path = join(app, 'issues.md');
-  writeFileSync(path, lines.join('\r\n'));
-  moveEntry(cfg, 'A-01', 'solved', 'Reviewed the example.');
-  const out = readFileSync(path, 'utf8');
-  assert.doesNotMatch(out, /~~~|example body|Example text/);
-  assert.match(out, /Open: 1 \(1 low\)/);
-  assert.deepEqual(openEntries(cfg).map(e => e.title), ['Real issue']);
-  assert.match(out, /## Solved\r\n\r\n- A-01/);
-});
-
-test('closed register entries recognize configured numeric prefixes', async () => {
-  const { acceptedEntries, rejectedEntries, idSections } = await import('../src/register.mjs');
-  const app = mkdtempSync(join(tmpdir(), 'auditor-prefix-'));
-  const cfg = { app, register: { path: 'issues.md', idPrefix: '2026-', idDigits: 3,
-    openHeading: '## Open', acceptedHeading: '## Accepted', rejectedHeading: '## Rejected' } };
-  const lines = [
-    '## Open', '### 2026-003 · Still open · low', 'Body.',
-    '## Accepted', '- **2026-001 · Intentional.** Why.', '- **K-sync1 · Legacy.** Why.',
-    '## Rejected', '- **2026-002 · Inaccurate.** Why.',
-  ];
-  writeFileSync(join(app, 'issues.md'), lines.join('\n'));
-  assert.deepEqual(acceptedEntries(cfg).map(e => e.id), ['2026-001', 'K-sync1']);
-  assert.deepEqual(rejectedEntries(cfg).map(e => e.id), ['2026-002']);
-  assert.deepEqual([...idSections(cfg)], [
-    ['2026-003', 'open'], ['2026-001', 'accepted'], ['K-sync1', 'accepted'], ['2026-002', 'rejected'],
-  ]);
 });
 
 test('Windows Codex discovery excludes the launch directory and relative PATH', { skip: process.platform !== 'win32' }, () => {
@@ -468,19 +314,6 @@ function discoverCodex(cwd, entries, override) {
   const source = 'const provider = await import(' + JSON.stringify(provider) + '); console.log(await provider.bin());';
   return execFileSync(process.execPath, ['--input-type=module', '-e', source], { cwd, env, encoding: 'utf8' }).trim();
 }
-
-test('closing one issue preserves blank lines elsewhere', async () => {
-  const { moveEntry } = await import('../src/register.mjs');
-  const app = mkdtempSync(join(tmpdir(), 'auditor-spacing-'));
-  const path = join(app, 'issues.md');
-  const cfg = { app, register: { path: 'issues.md', idPrefix: 'A-', idDigits: 2,
-    openHeading: '## Open', solvedHeading: '## Solved', severities: ['low'] } };
-  const unchanged = '### A-02 · Another · low\r\n\r\n~~~\r\none\r\n\r\n\r\ntwo\r\n~~~\r\n\r\n';
-  writeFileSync(path, '# Issues\r\n\r\n## Open\r\n\r\n### A-01 · Done · low\r\n\r\nReview.\r\n\r\n' +
-    unchanged + '## Solved\r\n\r\n- A-03 · Earlier.\r\n');
-  moveEntry(cfg, 'A-01', 'solved', 'Fixed.');
-  assert.ok(readFileSync(path, 'utf8').includes(unchanged));
-});
 
 test('quote checking prefers literal source with a number and pipe', () => {
   const app = mkdtempSync(join(tmpdir(), 'auditor-quotes-'));
@@ -508,12 +341,4 @@ test('numstat counts files with Git-quoted paths', async () => {
   const tree = git(['mktree', '-z'], '100644 blob ' + blob + '\t' + path + '\0');
   const lines = await changedLines(app, tree, [path]);
   assert.equal(lines.get(path), 2);
-});
-
-test('custom solved headings count as solved', async () => {
-  const { idSections } = await import('../src/register.mjs');
-  const app = mkdtempSync(join(tmpdir(), 'auditor-solved-'));
-  writeFileSync(join(app, 'issues.md'), '## Completed\n\n- A-001 · Fixed.\n');
-  const cfg = { app, register: { path: 'issues.md', idPrefix: 'A-', solvedHeading: '## Completed' } };
-  assert.equal(idSections(cfg).get('A-001'), 'solved');
 });

@@ -20,7 +20,7 @@ You run the Auditor by hand to catch defects before release, leaving evidence in
 | --- | --- | --- |
 | The map | `docs/audits/auditor.json` → `areas`, in the app | Each feature as globs, with its risk, notes and focus |
 | Coverage | `docs/audits/coverage.json` (+ `coverage.md`), in the app | Per area: when, which commit, model, findings, report, and **per file** the content audited and whether it was shown in full |
-| The register | `docs/audits/issues.md`, in the app | Open, Accepted, Rejected, Solved; ids are never reused |
+| The register | `docs/audits/issues/<id>.md`, in the app, with the generated index `issues.md` | One file per issue; status open, accepted, rejected or solved; ids are never reused ([docs/register.md](docs/register.md)) |
 | Reports | `docs/audits/<date>-auditor-<area>.md`, in the app | What one area's audit checked, found, dropped and cost |
 | Run log | `runs/runs.jsonl`, in the Auditor | Every area call: tokens, quota, tool steps, message size, ids raised |
 | Work files | `runs/<app>/<date>-<area>-<uuid>/`, in the Auditor | The message sent, the answer, the model's tool steps |
@@ -73,14 +73,10 @@ Ordering: areas never audited come first (high, medium, low risk), then changed 
 
 Done in a working session. No audit quota is spent until step 6.
 
-1. `audit init <app>` drafts `docs/audits/auditor.json` from the folders, and writes the register's `README.md` and an empty `issues.md` (Open, Accepted, Rejected, Solved).
+1. `audit init <app>` drafts `docs/audits/auditor.json` from the folders, and writes the register's `README.md` and an empty index `issues.md`; issues go in `docs/audits/issues/`.
 2. **Draw the map by feature** from the app's docs and folder sizes: risk, notes, focus. Done when `audit status` shows a clean map.
 3. **Rules:** `rules` points to the doc sections a reviewer must respect (e.g. `AGENTS.md#App rules`). Add `checks` (type check, lint, tests) that run once per eligible session.
-4. **Convert the existing register**, if the app has one:
-   - open issues go under Open, accepted risks under Accepted, fixed ones as one line under Solved;
-   - ids are kept;
-   - old files are frozen as dated reports;
-   - references are repointed.
+4. **Convert the existing register**, if the app has one: an old single-file `issues.md` with `audit convert <app>`; issues tracked elsewhere become files in `docs/audits/issues/` with their ids, then `audit index`. Old files are frozen as dated reports and references repointed. Steps in [docs/register.md](docs/register.md#moving-an-app-onto-it).
 5. Add the map rule to the app's AGENTS.md. **Commit the setup** in the app's repo.
 6. **Baseline sweep:** `audit <app> -m sol -e medium`, run again across 5-hour windows until every area is current and the map and held items have been reviewed.
 
@@ -105,10 +101,10 @@ When a release is closed or a batch of work has landed. Each session has three p
    | Real defect | Leave it in Open. A "likely" one needs a failing test before a fix |
    | Real, but an accepted trade-off or by design | `audit accept <app> <id> "<who, when, why>"` |
    | Not a defect (the model misread) | `audit reject <app> <id> "<why>"`. The model sees the decision. Check for repeats in different words |
-   | Same as an existing issue | Move its text into the older entry as a note; put the new id under Rejected as "duplicate of X" |
+   | Same as an existing issue | Move its text into the older issue's file as a note; `audit reject <app> <id> "Duplicate of X."` |
    | Critical or high, and you're unsure | `audit verify <app> <id> -m <model>`. A second opinion from another service when quota allows. An unsupported verdict becomes unclear. Move the issue yourself after deciding |
 
-4. **Commit** the register, reports and coverage in the app's repo, in one commit `Audit: <areas>` (or `Audit: commit scan <range>`), separate from fixes.
+4. **Commit** the register (issue files and index), reports and coverage in the app's repo, in one commit `Audit: <areas>` (or `Audit: commit scan <range>`), separate from fixes.
 
 There is no scheduler and no automatic trigger. A session starts when you ask for one.
 
@@ -118,7 +114,7 @@ A failed call leaves its area due. Check the saved answer and retry. If the proc
 
 ## Fix sessions (in the app's repo)
 
-- Fix by id, highest severity first. A fix moves its entry to Solved **in the same commit** with `audit solve <app> <id> "<line>"`: what holds now, the files, how it was checked, and what's still unverified.
+- Fix by id, highest severity first. A fix closes its issue **in the same commit** with `audit solve <app> <id> "<line>"`: what holds now, the files, how it was checked, and what's still unverified. Write it in full: closed issues are read only when searched for.
 - Work on one branch per round, one commit per fix or small group of fixes, staging files by name. Run the app's own checks (type check, lint, its regression suite) after each batch.
 - What can't be fixed in the round falls into three kinds; say which in the hand-off: needs a device or development build, needs the backend, or needs the owner's wording or decision.
 - Fixes touching sign-in, sync, purchases or secrets get a security review before merging (the workspace rule).
@@ -153,5 +149,5 @@ Diff-only runs see changes, not old code that now means something different arou
 - **One area at a time, at most one audit call per area per launch.** Parallel agents would multiply the fixed cost of each call, which is most of the cost (see `LEARNINGS.md`), and race on the register.
 - **The model gets one message with the code already in it.** Every tool step resends the whole conversation, so steps are what cost. Showing the code up front saves the steps spent reading it.
 - **Quote check rather than a second model.** It is free and catches invented quotations. A second model (`verify`) is kept for serious findings only.
-- **The model sees the register.** Open issues so it doesn't report duplicates (it adds to them instead), Accepted so it leaves trade-offs alone, Rejected so its past mistakes don't come back.
+- **The model sees the register, as much of it as matters.** Open issues so it doesn't report duplicates (it adds to them instead), Accepted so it leaves trade-offs alone, Rejected so its past mistakes don't come back. Accepted and rejected issues that name files go only to the areas holding those files; solved issues never go. Each call's context stays flat however big the register grows.
 - **Launched by hand.** Quota is shared with other work, and triage needs a person or a working session.

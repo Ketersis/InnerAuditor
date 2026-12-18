@@ -38,7 +38,7 @@ export function areaFiles(cfg, area, tracked) {
   const exclude = [...cfg.exclude, ...(area.exclude ?? [])];
   if (cfg.auditsDir) exclude.push(cfg.auditsDir.replace(/\/$/, '') + '/coverage.json',
     cfg.auditsDir + '/coverage.md', cfg.auditsDir + '/*-auditor-*.md');
-  if (cfg.register?.path) exclude.push(cfg.register.path);
+  if (cfg.register?.path) exclude.push(cfg.register.path, cfg.register.dir ?? cfg.register.path.replace(/\.md$/i, ''));
   return tracked.filter((f) => matchAny(f, area.paths) && !matchAny(f, exclude));
 }
 

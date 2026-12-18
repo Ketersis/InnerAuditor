@@ -11,6 +11,14 @@ import { fileURLToPath } from 'node:url';
 const AUDIT = fileURLToPath(new URL('../audit.mjs', import.meta.url));
 let RUNS = '';
 const freshRuns = () => (RUNS = mkdtempSync(join(tmpdir(), 'auditor-runs-')));
+const issueFile = (id, title, severity, body, status = 'open') =>
+  `---\nid: ${id}\ntitle: ${title}\nseverity: ${severity}\nstatus: ${status}\nfound: 2026-12-01\n---\n\n${body}\n`;
+/** The register as one text: the index, then every issue file. */
+const registerText = (dir) => {
+  const folder = join(dir, 'docs/audits/issues');
+  return readFileSync(join(dir, 'docs/audits/issues.md'), 'utf8') + '\n' +
+    (existsSync(folder) ? readdirSync(folder).sort().map(f => `== ${f}\n` + readFileSync(join(folder, f), 'utf8')).join('\n') : '');
+};
 
 function makeApp(objectFormat) {
   const dir = mkdtempSync(join(tmpdir(), 'auditor-app-'));
@@ -21,7 +29,9 @@ function makeApp(objectFormat) {
   w('src/pay/total.ts', 'export function total(x: number) {\n  return x * 1.12;\n}\n');
   w('src/ui/button.tsx', 'export const Button = () => null;\n');
   w('AGENTS.md', '# App\n\n## Rules\n\n- Money is computed on the server.\n');
-  w('docs/audits/issues.md', '# Issues\n\n## Open\n\n### A-007 · Old high one · high\n\nBody.\n\n### A-009 · Old low one · low\n\nBody.\n\n## Solved\n');
+  w('docs/audits/issues.md', '# Issues\n\n## Open\n\n- [A-007](issues/A-007.md) · Old high one · high\n- [A-009](issues/A-009.md) · Old low one · low\n');
+  w('docs/audits/issues/A-007.md', issueFile('A-007', 'Old high one', 'high', 'Body.'));
+  w('docs/audits/issues/A-009.md', issueFile('A-009', 'Old low one', 'low', 'Body.'));
   w('auditor.json', JSON.stringify({
     name: 'Test app',
     rules: ['AGENTS.md#Rules'],
@@ -61,12 +71,14 @@ test('first run audits high risk first, writes register, report and coverage', (
   assert.match(r.out, /✓ Always passes/);
   assert.match(r.out, /2 of 2 areas audited/);
 
-  const issues = readFileSync(join(dir, 'docs/audits/issues.md'), 'utf8');
-  // New low findings get A-010 and A-011, after the existing low one, before "## Solved".
-  const order = [...issues.matchAll(/### (A-\d+)/g)].map((m) => m[1]);
+  const index = readFileSync(join(dir, 'docs/audits/issues.md'), 'utf8');
+  // New low findings get A-010 and A-011, each in its own file; the index lists open issues worst first.
+  const order = [...index.matchAll(/^- \[(A-\d+)\]/gm)].map((m) => m[1]);
   assert.deepEqual(order, ['A-007', 'A-009', 'A-010', 'A-011']);
-  assert.match(issues, /`src\/pay\/total.ts:1`\. Nobody; this is the fake model\. Fix: Nothing to fix\./);
-  assert.ok(issues.indexOf('A-011') < issues.indexOf('## Solved'));
+  assert.match(index, /Open: 4 \(0 critical, 1 high, 0 medium, 3 low\)\. .*Next id: \*\*A-012\*\*/);
+  const a10 = readFileSync(join(dir, 'docs/audits/issues/A-010.md'), 'utf8');
+  assert.match(a10, /^---\nid: A-010\ntitle: .+\nseverity: low\nstatus: open\nfound: \d{4}-\d\d-\d\d\n---/);
+  assert.match(a10, /`src\/pay\/total.ts:1`\. Nobody; this is the fake model\. Fix: Nothing to fix\..*\]\(\.\.\/\d{4}-\d\d-\d\d-auditor-pay\.md\)/);
 
   const cov = JSON.parse(readFileSync(join(dir, 'docs/audits/coverage.json'), 'utf8'));
   assert.deepEqual(Object.keys(cov.areas).sort(), ['pay', 'ui']);
@@ -142,7 +154,7 @@ test('verify downgrades a verdict with no supporting quote', () => {
   const r = audit('verify', dir, 'A-007', '-m', 'fake');
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /unclear/);
-  assert.match(readFileSync(join(dir, 'docs/audits/issues.md'), 'utf8'), /### A-007[\s\S]*Body\.\n\nChecked \d{4}-\d\d-\d\d by fake: \*\*unclear\*\*/);
+  assert.match(readFileSync(join(dir, 'docs/audits/issues/A-007.md'), 'utf8'), /Body\.\n\nChecked \d{4}-\d\d-\d\d by fake: \*\*unclear\*\*/);
 });
 
 test('clear errors for common mistakes', () => {
@@ -166,7 +178,7 @@ test('init writes a starter config', () => {
   assert.equal(r.code, 0, r.out);
   const cfg = JSON.parse(readFileSync(join(dir, 'docs/audits/auditor.json'), 'utf8'));
   assert.deepEqual(cfg.areas.map((a) => [a.id, a.paths[0]]), [['pay', 'src/pay/**']], 'folders with one code file are too small for an area');
-  assert.match(readFileSync(join(dir, 'docs/audits/issues.md'), 'utf8'), /A-007 · Old high one/, 'an existing register is never replaced');
+  assert.match(readFileSync(join(dir, 'docs/audits/issues.md'), 'utf8'), /\[A-007\]\(issues\/A-007\.md\) · Old high one/, 'an existing register is never replaced');
   assert.doesNotMatch(readFileSync(join(dir, 'docs/audits/README.md'), 'utf8'), /\{\{/);
   assert.match(audit('init', dir).out, /already exists/);
 });
@@ -395,7 +407,8 @@ test('interrupted publish resumes exactly once. It refuses to overwrite interven
   assert.deepEqual(logRows().map(r => r.ids), [['A-010'], ['A-011']]);
   const messages = packs('pay');
   for (const f of ['second.ts', 'total.ts']) assert.equal(messages.filter(p => p.includes('## src/pay/' + f)).length, 1);
-  assert.equal(readFileSync(join(dir, 'docs/audits/issues.md'), 'utf8').match(/### A-010 /g).length, 1);
+  assert.equal(readFileSync(join(dir, 'docs/audits/issues.md'), 'utf8').match(/\[A-010\]/g).length, 1);
+  assert.equal(readdirSync(join(dir, 'docs/audits/issues')).filter(f => f === 'A-010.md').length, 1);
 });
 
 test('a change during the call fails the area and concurrent writers cannot start', async () => {
@@ -456,9 +469,10 @@ test('commit scan: one call for the change, recorded in its areas, so the sweep 
   assert.match(pack, /Look especially for: security/);
 
   // The fake model's finding, on the new file (the biggest change in the riskiest area), links the report.
-  const issues = readFileSync(join(dir, 'docs/audits/issues.md'), 'utf8');
-  assert.match(issues, /Pretend finding in fee\.ts · low\s+`src\/pay\/fee\.ts:1`/);
-  assert.ok(issues.includes(reports[0]));
+  const issues = registerText(dir);
+  assert.match(issues, /\[A-\d+\]\(issues\/A-\d+\.md\) · Pretend finding in fee\.ts · low/);
+  assert.match(issues, /title: Pretend finding in fee\.ts\nseverity: low[\s\S]*`src\/pay\/fee\.ts:1`/);
+  assert.ok(issues.includes('../' + reports[0]));
 
   const cov = JSON.parse(readFileSync(join(dir, 'docs/audits/coverage.json'), 'utf8'));
   assert.deepEqual(cov.areas.pay.files['src/pay/total.ts'].via, 'commit');
@@ -680,8 +694,7 @@ test('commit scans show a staged deletion even when a local copy remains', () =>
 test('verification preserves the answer and withholds stale verdicts', async () => {
   resetFakeQuota();
   const { dir, w } = makeApp();
-  const entry = '### A-007 · Old high one · high\n\nCheck `src/pay/total.ts:1`.\n';
-  w('docs/audits/issues.md', '# Issues\n\n## Open\n\n' + entry);
+  w('docs/audits/issues/A-007.md', issueFile('A-007', 'Old high one', 'high', 'Check `src/pay/total.ts:1`.'));
   const { spawn } = await import('node:child_process');
   const child = spawn('node', [AUDIT, 'verify', dir, 'A-007', '-m', 'fake'],
     { env: { ...env(), AUDITOR_FAKE_DELAY_MS: '1500' } });
@@ -697,7 +710,7 @@ test('verification preserves the answer and withholds stale verdicts', async () 
   const code = await new Promise(resolve => child.on('close', resolve));
   assert.equal(code, 2, out);
   assert.match(out, /Source or rules changed during verification/);
-  assert.doesNotMatch(readFileSync(join(dir, 'docs/audits/issues.md'), 'utf8'), /Checked .* by fake/);
+  assert.doesNotMatch(registerText(dir), /Checked .* by fake/);
   const root = join(RUNS, 'test-app');
   const work = readdirSync(root).find(name => name.includes('-verify-'));
   assert.equal(JSON.parse(readFileSync(join(root, work, 'answer.json'), 'utf8')).verdict, 'confirmed');
@@ -864,4 +877,24 @@ test('commit reports distinguish diff-only coverage from a dry run', () => {
   assert.equal(dry.code, 0, dry.out);
   const dryDocs = join(RUNS, 'test-app', 'dry-run');
   assert.match(readFileSync(join(dryDocs, readdirSync(dryDocs)[0]), 'utf8'), /Dry run: coverage was not updated/);
+});
+
+test('register commands: convert an old file, add, index --check, solve', () => {
+  freshRuns();
+  const { dir, w } = makeApp();
+  rmSync(join(dir, 'docs/audits/issues'), { recursive: true });
+  w('docs/audits/issues.md', '# Issues\n\nOpen: 1. Next id: **A-008**.\n\n## Open\n\n### A-007 · Old high one · high\n\nBody.\n\n## Solved\n\n- A-001 · Fixed.\n');
+  assert.match(audit('solve', dir, 'A-007', 'x').out, /old single-file register[\s\S]*audit convert/);
+  let r = audit('convert', dir);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /2 issues: 1 open, 0 accepted, 0 rejected, 1 solved/);
+  r = audit('add', dir, 'medium', 'Found by hand', 'Where `src/pay/total.ts:2`.');
+  assert.match(r.out, /A-008 added: docs\/audits\/issues\/A-008\.md/);
+  assert.match(audit('add', dir, 'huge', 'x').out, /Severity must be one of/);
+  assert.equal(audit('index', dir, '--check').code, 0);
+  w('docs/audits/issues.md', 'stale\n');
+  assert.equal(audit('index', dir, '--check').code, 1);
+  assert.match(audit('index', dir).out, /Rebuilt docs\/audits\/issues\.md\. Open: 2/);
+  assert.match(audit('solve', dir, 'A-008', 'Fixed in 1.0.').out, /A-008 → solved\. Open: 1 \(0 critical, 1 high, 0 medium, 0 low\)/);
+  assert.match(readFileSync(join(dir, 'docs/audits/issues/A-008.md'), 'utf8'), /## Solved · \d{4}-\d\d-\d\d\n\nFixed in 1\.0\.\n$/);
 });
